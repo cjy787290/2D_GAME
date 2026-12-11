@@ -41,7 +41,7 @@ button {
   z-index: 0;
   background:
     linear-gradient(rgba(5, 6, 10, 0.52), rgba(5, 6, 10, 0.68)),
-    url("assets/home-cyberpunk-band.png") center / cover no-repeat;
+    url("assets/home-cyberpunk-band.webp") center / cover no-repeat;
   filter: blur(4px) saturate(0.9);
   opacity: 0.48;
   transform: scale(1.02);

@@ -23,7 +23,7 @@ const fallbackSongs = [
     title: "【迷の音: 韭菜我新取的名字】",
     coverPng: "songs/Demo Track 04/04.png",
     previewMp3: "songs/Demo Track 04/04.mp3",
-    gameplayMp4: "songs/Demo Track 04/04.mp4",
+    gameplayMp4: "songs/Demo Track 04/04-web.mp4",
   }),
   createDemoSong(5, "songs/Demo Track 05", "Signal Riot", 36, 2, 5, {
     coverPng: "",
@@ -82,6 +82,9 @@ let songPreview = null;
 let songPreviewAttempt = 0;
 const swipeSfx = new Map();
 const pressedDirections = new Set();
+const localChartLoads = new Map();
+let pendingSongs = null;
+let gameStartToken = 0;
 
 init();
 
@@ -119,12 +122,29 @@ function createDemoSong(number, folder, artist, duration, easyStars, hardStars, 
   };
 }
 
-async function init() {
-  state.songs = await loadSongs();
+function init() {
+  state.songs = fallbackSongs.map(normalizeSongMetadata);
   renderHome();
   window.addEventListener("pointerdown", unlockMenuAudio);
   window.addEventListener("keydown", handleKeyDown);
   window.addEventListener("keyup", handleKeyUp);
+  loadSongs().then((songs) => {
+    pendingSongs = songs;
+    if (state.screen === "home") applyPendingSongs();
+  });
+}
+
+function applyPendingSongs() {
+  if (!pendingSongs) return;
+  const selectedId = state.songs[state.selectedSong]?.id;
+  state.songs = pendingSongs;
+  pendingSongs = null;
+  const index = state.songs.findIndex((song) => song.id === selectedId);
+  state.selectedSong = index >= 0 ? index : 0;
+  const difficulties = Object.keys(state.songs[state.selectedSong]?.difficulties || {});
+  if (!difficulties.includes(state.selectedDifficulty)) {
+    state.selectedDifficulty = difficulties[0] || "easy";
+  }
 }
 
 async function loadSongs() {
@@ -154,6 +174,7 @@ function normalizeSongMetadata(song) {
 }
 
 function renderHome() {
+  applyPendingSongs();
   stopGameLoop();
   clearSongMoveTimer();
   stopSongPreview();
@@ -211,6 +232,7 @@ function activateHomeMenu() {
 }
 
 function renderSongSelect() {
+  applyPendingSongs();
   stopGameLoop();
   clearSongMoveTimer();
   state.songMoving = false;
@@ -363,9 +385,12 @@ async function startGame() {
   stopSongPreview();
   pressedDirections.clear();
   state.screen = "play";
+  const token = ++gameStartToken;
   const song = state.songs[state.selectedSong];
-  const difficulty = song.difficulties[state.selectedDifficulty];
-  const chart = await loadChart(song, difficulty);
+  const mode = state.selectedDifficulty;
+  const difficulty = song.difficulties[mode];
+  const chart = await loadChart(song, difficulty, mode);
+  if (token !== gameStartToken || state.screen !== "play") return;
   const duration = Number(song.duration || chart.duration || 45);
   const speed = speedOptions.includes(state.selectedSpeed) ? state.selectedSpeed : 1;
 
@@ -480,18 +505,37 @@ async function startGame() {
   }
 }
 
-async function loadChart(song, difficulty) {
-  const localChart = window.localSongCharts?.[song.id]?.[state.selectedDifficulty];
+async function loadChart(song, difficulty, mode) {
   if (difficulty?.chart) {
     try {
       const response = await fetch(difficulty.chart, { cache: "no-store" });
       if (!response.ok) throw new Error("chart missing");
       return await response.json();
     } catch {
-      return localChart || generateChart(song.duration || 42, state.selectedDifficulty);
+      // Packaged copies support opening the game directly as a file.
     }
   }
-  return localChart || generateChart(song.duration || 42, state.selectedDifficulty);
+  await loadLocalChart(song.id);
+  return window.localSongCharts?.[song.id]?.[mode] || generateChart(song.duration || 42, mode);
+}
+
+function loadLocalChart(songId) {
+  const scripts = {
+    "demo-track-03": "songs/Demo Track 03/charts.js?v=20261211-track03-full-mv",
+    "demo-track-04": "songs/Demo Track 04/charts.js?v=20261211-track04-full-mv",
+  };
+  const src = scripts[songId];
+  if (!src || window.localSongCharts?.[songId]) return Promise.resolve();
+  if (!localChartLoads.has(songId)) {
+    localChartLoads.set(songId, new Promise((resolve) => {
+      const script = document.createElement("script");
+      script.src = src;
+      script.onload = resolve;
+      script.onerror = resolve;
+      document.head.appendChild(script);
+    }));
+  }
+  return localChartLoads.get(songId);
 }
 
 function generateChart(duration, mode) {
@@ -1065,7 +1109,7 @@ function startSongPreview(song) {
     if (!songPreview) {
       songPreview = document.createElement("audio");
       songPreview.loop = true;
-      songPreview.preload = "auto";
+      songPreview.preload = "none";
       songPreview.volume = 0.42;
     }
 
@@ -1112,6 +1156,10 @@ function getSongPreviewSource(song) {
 function startMenuBgm() {
   menuBgmWanted = true;
   document.documentElement.dataset.menuBgmWanted = "true";
+  if (!audioUnlocked) {
+    document.documentElement.dataset.menuBgmState = "blocked";
+    return;
+  }
 
   try {
     if (!menuBgm) {
