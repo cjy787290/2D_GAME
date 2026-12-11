@@ -405,9 +405,7 @@ async function startGame() {
   const song = state.songs[state.selectedSong];
   const mode = state.selectedDifficulty;
   const difficulty = song.difficulties[mode];
-  const chart = await loadChart(song, difficulty, mode);
-  if (token !== gameStartToken || state.screen !== "play") return;
-  const duration = Number(song.duration || chart.duration || 45);
+  const duration = Number(song.duration || 45);
   const speed = speedOptions.includes(state.selectedSpeed) ? state.selectedSpeed : 1;
 
   app.innerHTML = `
@@ -439,6 +437,13 @@ async function startGame() {
           ${laneOrder.map((direction) => `<div class="receptor" data-receptor="${direction}">${arrows[direction]}</div>`).join("")}
         </div>
       </div>
+      <div class="game-start-overlay" role="status" aria-live="polite" aria-atomic="true">
+        <div class="start-orbit" aria-hidden="true"><span></span><span></span><span></span></div>
+        <p class="start-caption">\u6e96\u5099\u958b\u59cb</p>
+        <strong class="start-countdown" data-start-countdown>5</strong>
+        <p class="start-status" data-start-status>\u6b4c\u66f2\u8f09\u5165\u4e2d\u2026</p>
+        <div class="start-steps" aria-hidden="true"><span class="is-active"></span><span></span><span></span><span></span><span></span></div>
+      </div>
       <div class="pause-panel" hidden>
         <div class="pause-box">
           <h2>\u66ab\u505c</h2>
@@ -461,24 +466,13 @@ async function startGame() {
   const laneWrap = app.querySelector(".lane-wrap");
   const receptors = Object.fromEntries(laneOrder.map((direction) => [direction, app.querySelector(`[data-receptor="${direction}"]`)]));
 
-  state.game = {
+  const game = state.game = {
+    startToken: token,
     song,
     difficulty,
     speed,
     duration,
-    notes: chart.notes
-      .filter((note) => laneOrder.includes(note.direction))
-      .map((note, index) => ({
-        id: index,
-        time: Number(note.time),
-        direction: note.direction,
-        hold: Math.max(0, Number(note.hold || note.duration || 0)),
-        holding: false,
-        hit: false,
-        missed: false,
-        element: null,
-      }))
-      .sort((a, b) => a.time - b.time || a.id - b.id),
+    notes: [],
     pendingNoteIndex: 0,
     activeNotes: new Set(),
     laneWrap,
@@ -498,6 +492,17 @@ async function startGame() {
     pausedAt: 0,
     waitingForPlayback: false,
     timelineStarted: false,
+    chartReady: false,
+    mediaReady: !hasVideo,
+    entryPhase: "countdown",
+    entryRemainingMs: 5000,
+    entryDeadline: 0,
+    startTimer: 0,
+    startOverlay: app.querySelector(".game-start-overlay"),
+    startCaption: app.querySelector(".start-caption"),
+    startValue: app.querySelector("[data-start-countdown]"),
+    startStatus: app.querySelector("[data-start-status]"),
+    startSteps: Array.from(app.querySelectorAll(".start-steps span")),
   };
 
   app.querySelectorAll("[data-pause-action]").forEach((button) => {
@@ -516,20 +521,152 @@ async function startGame() {
   });
 
   if (hasVideo) {
-    video.src = song.video;
-    video.addEventListener("error", () => {
-      if (state.game?.video !== video || state.game.mediaReleased) return;
+    const markVideoReady = () => {
+      if (!isCurrentGameStart(game) || game.mediaReady || video.readyState < 2) return;
+      video.pause();
+      video.currentTime = 0;
+      game.mediaReady = true;
+      clearReadyListeners();
+      updateGameStart(game);
+    };
+    const clearReadyListeners = () => {
+      video.removeEventListener("loadeddata", markVideoReady);
+      video.removeEventListener("canplay", markVideoReady);
+    };
+    const handleVideoError = () => {
+      if (!isCurrentGameStart(game) || game.mediaFailed) return;
+      game.mediaFailed = true;
+      game.mediaReady = true;
+      clearReadyListeners();
       video.removeAttribute("src");
       fallback.style.display = "block";
       hideMediaStartPanel();
-      startFallbackTimeline();
+      if (game.entryPhase === "ready") startFallbackTimeline();
+      else updateGameStart(game);
+    };
+    const handleVideoEnded = () => {
+      if (isCurrentGameStart(game) && game.timelineStarted) finishGame();
+    };
+    game.cleanupStartMedia = () => {
+      clearReadyListeners();
+      video.removeEventListener("error", handleVideoError);
+      video.removeEventListener("ended", handleVideoEnded);
+    };
+    video.addEventListener("loadeddata", markVideoReady);
+    video.addEventListener("canplay", markVideoReady);
+    video.addEventListener("error", handleVideoError);
+    video.addEventListener("ended", handleVideoEnded);
+    video.preload = "auto";
+    video.src = song.video;
+    video.load();
+    markVideoReady();
+  }
+  updateGameStart(game);
+
+  let chart;
+  try {
+    chart = await loadChart(song, difficulty, mode);
+  } catch {
+    chart = generateChart(duration, mode);
+  }
+  if (!isCurrentGameStart(game)) return;
+  game.duration = Number(song.duration || chart.duration || 45);
+  game.notes = (Array.isArray(chart.notes) ? chart.notes : generateChart(game.duration, mode).notes)
+    .filter((note) => laneOrder.includes(note.direction))
+    .map((note, index) => ({
+      id: index,
+      time: Number(note.time),
+      direction: note.direction,
+      hold: Math.max(0, Number(note.hold || note.duration || 0)),
+      holding: false,
+      hit: false,
+      missed: false,
+      element: null,
+    }))
+    .sort((a, b) => a.time - b.time || a.id - b.id);
+  game.chartReady = true;
+  updateGameStart(game);
+}
+
+function isCurrentGameStart(game) {
+  return state.game === game && game.startToken === gameStartToken && state.screen === "play" && !game.mediaReleased;
+}
+
+function freezeGameStart(game) {
+  if (game.startTimer) window.clearTimeout(game.startTimer);
+  game.startTimer = 0;
+  if (game.entryDeadline) {
+    game.entryRemainingMs = Math.max(0, game.entryDeadline - performance.now());
+    game.entryDeadline = 0;
+  }
+}
+
+function updateGameStart(game) {
+  if (!isCurrentGameStart(game) || game.timelineStarted || game.entryPhase === "ready") return;
+  if (document.hidden) {
+    pauseGame();
+    return;
+  }
+  if (game.paused) return;
+  if (game.startTimer) window.clearTimeout(game.startTimer);
+  game.startTimer = 0;
+  const now = performance.now();
+  const setText = (element, text) => {
+    if (element.textContent !== text) element.textContent = text;
+  };
+
+  if (game.entryPhase === "countdown") {
+    if (!game.entryDeadline) game.entryDeadline = now + game.entryRemainingMs;
+    const remaining = Math.max(0, game.entryDeadline - now);
+    const digit = Math.ceil(remaining / 1000);
+    setText(game.startValue, String(digit));
+    setText(game.startStatus, game.chartReady && game.mediaReady ? "\u8ddf\u4e0a\u97f3\u6a02\u7bc0\u594f" : "\u6b4c\u66f2\u8f09\u5165\u4e2d\u2026");
+    game.startSteps.forEach((step, index) => {
+      step.classList.toggle("is-complete", index < 5 - digit);
+      step.classList.toggle("is-active", index === 5 - digit);
     });
-    video.addEventListener("ended", () => {
-      if (state.game?.video === video && !state.game.mediaReleased) finishGame();
+    if (remaining > 0) {
+      game.startTimer = window.setTimeout(() => updateGameStart(game), Math.min(100, remaining));
+      return;
+    }
+    game.entryPhase = "loading";
+    game.entryDeadline = 0;
+    game.entryRemainingMs = 0;
+  }
+
+  if (game.entryPhase === "loading") {
+    if (!game.chartReady || !game.mediaReady) {
+      game.startOverlay.classList.add("is-loading");
+      setText(game.startValue, "\u2026");
+      setText(game.startStatus, "\u6b4c\u66f2\u8f09\u5165\u4e2d\u2026");
+      return;
+    }
+    game.entryPhase = "start";
+    game.entryRemainingMs = 550;
+    game.entryDeadline = 0;
+    game.startOverlay.classList.remove("is-loading");
+    game.startOverlay.classList.add("is-starting");
+    setText(game.startCaption, "\u6e96\u5099\u5b8c\u6210");
+    setText(game.startValue, "START");
+    setText(game.startStatus, "\u97f3\u6a02\u5373\u5c07\u958b\u59cb");
+    game.startSteps.forEach((step) => {
+      step.classList.remove("is-active");
+      step.classList.add("is-complete");
     });
-    await startTimeline();
-  } else {
-    startFallbackTimeline();
+  }
+
+  if (game.entryPhase === "start") {
+    if (!game.entryDeadline) game.entryDeadline = now + game.entryRemainingMs;
+    const remaining = Math.max(0, game.entryDeadline - now);
+    if (remaining > 0) {
+      game.startTimer = window.setTimeout(() => updateGameStart(game), remaining);
+      return;
+    }
+    game.entryPhase = "ready";
+    game.entryDeadline = 0;
+    game.entryRemainingMs = 0;
+    pressedDirections.clear();
+    startTimeline();
   }
 }
 
@@ -676,7 +813,7 @@ function updateGame() {
 
 function handleDirection(direction) {
   const game = state.game;
-  if (!game || game.paused) return;
+  if (!game || game.paused || !game.timelineStarted) return;
 
   flashReceptor(direction);
   const candidates = game.notes
@@ -858,7 +995,7 @@ function handleKeyDown(event) {
       handlePauseKeyDown(event);
       return;
     }
-    if (state.game?.waitingForPlayback) return;
+    if (state.game?.waitingForPlayback || !state.game?.timelineStarted) return;
     if (!event.repeat) {
       handleDirection(keyToDirection[event.key]);
     }
@@ -980,6 +1117,7 @@ function getNoteJudgeDistance(note, direction) {
 }
 
 function getSongTime(game) {
+  if (!game.timelineStarted) return 0;
   if (game.video && game.video.readyState > 0 && !game.video.paused) {
     return game.video.currentTime;
   }
@@ -994,13 +1132,19 @@ async function startTimeline() {
     return;
   }
   if (game.paused) return;
+  if (game.entryPhase !== "ready") {
+    updateGameStart(game);
+    return;
+  }
 
   game.waitingForPlayback = false;
   hideMediaStartPanel();
+  pressedDirections.clear();
 
   if (game.video && game.video.getAttribute("src")) {
     game.startingPlayback = true;
     try {
+      game.video.currentTime = 0;
       await game.video.play();
       if (state.game !== game || state.screen !== "play" || game.mediaReleased || game.paused || document.hidden) {
         game.video.pause();
@@ -1010,11 +1154,15 @@ async function startTimeline() {
       game.fallback.style.display = "none";
       game.startedAt = performance.now() - game.video.currentTime * 1000;
       game.timelineStarted = true;
+      game.entryPhase = "playing";
+      game.startOverlay.hidden = true;
+      pressedDirections.clear();
       rafId = requestAnimationFrame(updateGame);
       return;
     } catch {
-      if (state.game !== game || state.screen !== "play" || game.mediaReleased || game.paused || document.hidden) return;
+      if (state.game !== game || state.screen !== "play" || game.mediaReleased || game.paused || document.hidden || game.timelineStarted) return;
       game.waitingForPlayback = true;
+      game.startOverlay.hidden = true;
       showMediaStartPanel();
       return;
     } finally {
@@ -1033,8 +1181,15 @@ function startFallbackTimeline() {
     return;
   }
   if (game.paused) return;
+  if (game.entryPhase !== "ready") {
+    updateGameStart(game);
+    return;
+  }
   game.waitingForPlayback = false;
   game.timelineStarted = true;
+  game.entryPhase = "playing";
+  game.startOverlay.hidden = true;
+  pressedDirections.clear();
   game.startedAt = performance.now();
   hideMediaStartPanel();
   game.fallback.style.display = "block";
@@ -1578,6 +1733,7 @@ function pauseGame() {
   const game = state.game;
   if (!game || game.mediaReleased) return;
   if (!game.paused) game.pausedAt = performance.now();
+  freezeGameStart(game);
   game.paused = true;
   state.selectedPauseAction = 0;
   game.video?.pause();
@@ -1598,7 +1754,8 @@ function resumeGame() {
   const panel = app.querySelector(".pause-panel");
   if (panel) panel.hidden = true;
   if (!game.timelineStarted) {
-    startTimeline();
+    if (game.entryPhase === "ready") startTimeline();
+    else updateGameStart(game);
     return;
   }
   if (game.video?.getAttribute("src")) {
@@ -1623,6 +1780,10 @@ function stopGameLoop(releaseMedia = true) {
   rafId = 0;
   const game = state.game;
   if (releaseMedia && game && !game.mediaReleased) {
+    freezeGameStart(game);
+    game.entryPhase = "cancelled";
+    game.cleanupStartMedia?.();
+    gameStartToken += 1;
     game.mediaReleased = true;
     if (game.video) {
       game.video.pause();

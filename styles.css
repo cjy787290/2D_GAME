@@ -997,6 +997,141 @@ button {
   opacity: 1;
 }
 
+.game-start-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 16px;
+  overflow: hidden;
+  padding: 24px;
+  background:
+    radial-gradient(ellipse at 50% 48%, rgba(12, 47, 64, 0.6), transparent 55%),
+    linear-gradient(180deg, rgba(3, 6, 13, 0.91), rgba(3, 6, 13, 0.8));
+  text-align: center;
+}
+
+.game-start-overlay[hidden] {
+  display: none;
+}
+
+.start-orbit {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: clamp(240px, 44vmin, 410px);
+  aspect-ratio: 1;
+  border: 1px solid rgba(41, 217, 255, 0.18);
+  border-radius: 50%;
+  box-shadow:
+    0 0 60px rgba(41, 217, 255, 0.05),
+    inset 0 0 60px rgba(41, 217, 255, 0.04);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.start-orbit::before,
+.start-orbit::after {
+  content: "";
+  position: absolute;
+  inset: 12px;
+  border: 2px solid transparent;
+  border-top-color: rgba(41, 217, 255, 0.85);
+  border-bottom-color: rgba(41, 217, 255, 0.25);
+  border-radius: inherit;
+  animation: countdownOrbit 8s linear infinite;
+}
+
+.start-orbit::after {
+  inset: -12px;
+  border-width: 1px;
+  border-top-color: rgba(255, 200, 87, 0.5);
+  border-bottom-color: transparent;
+  animation-duration: 13s;
+  animation-direction: reverse;
+}
+
+.start-caption,
+.start-countdown,
+.start-status,
+.start-steps {
+  position: relative;
+  z-index: 1;
+  margin: 0;
+}
+
+.start-caption {
+  color: var(--cyan);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 5px;
+}
+
+.start-countdown {
+  display: block;
+  min-width: 1ch;
+  font-family: "Bahnschrift", "Segoe UI", sans-serif;
+  font-size: clamp(140px, 24vw, 260px);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  letter-spacing: -8px;
+  color: #f2fcff;
+  text-shadow:
+    0 0 28px rgba(41, 217, 255, 0.5),
+    0 0 80px rgba(41, 217, 255, 0.22);
+}
+
+.start-status {
+  max-width: min(380px, 86vw);
+  color: #b8d0db;
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+.start-steps {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.start-steps span {
+  width: 28px;
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(41, 217, 255, 0.2);
+  transition: background 180ms ease, box-shadow 180ms ease;
+}
+
+.start-steps span.is-active,
+.start-steps span.is-complete {
+  background: var(--cyan);
+  box-shadow: 0 0 12px rgba(41, 217, 255, 0.45);
+}
+
+.game-start-overlay.is-loading .start-countdown {
+  color: var(--muted);
+}
+
+.game-start-overlay.is-starting .start-caption {
+  color: var(--amber);
+}
+
+.game-start-overlay.is-starting .start-countdown {
+  color: var(--amber);
+  font-size: clamp(68px, 14vw, 160px);
+  letter-spacing: 0.04em;
+  text-shadow: 0 0 50px rgba(255, 200, 87, 0.35);
+}
+
+@keyframes countdownOrbit {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 .pause-panel {
   position: absolute;
   inset: 0;
@@ -1237,6 +1372,18 @@ button {
 }
 
 @media (max-height: 580px) and (min-width: 761px) {
+  .game-start-overlay {
+    gap: 8px;
+  }
+
+  .start-countdown {
+    font-size: min(35vh, 180px);
+  }
+
+  .game-start-overlay.is-starting .start-countdown {
+    font-size: min(22vh, 100px);
+  }
+
   .select-screen {
     padding-top: 14px;
     padding-bottom: 14px;
@@ -1291,6 +1438,15 @@ button {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .start-orbit::before,
+  .start-orbit::after {
+    animation: none;
+  }
+
+  .start-steps span {
+    transition: none;
+  }
+
   .score-panel.is-scoring .score-value,
   .combo-panel.is-streaking .combo-value {
     animation: none;
