@@ -51,14 +51,14 @@
     },
     {
       "id": "demo-track-03",
-      "title": "Demo Track 03",
-      "artist": "Chrome Voltage",
+      "title": "INMU KING",
+      "artist": "YAJU-MC",
       "folder": "songs/Demo Track 03",
-      "duration": 32,
+      "duration": 246.666,
       "media": {
-        "coverPng": "",
-        "previewMp3": "",
-        "gameplayMp4": ""
+        "coverPng": "songs/Demo Track 03/03.jpg",
+        "previewMp3": "songs/Demo Track 03/03.mp3",
+        "gameplayMp4": "songs/Demo Track 03/03.mp4"
       },
       "difficulties": {
         "easy": {
@@ -75,14 +75,14 @@
     },
     {
       "id": "demo-track-04",
-      "title": "Demo Track 04",
-      "artist": "Arc Light",
+      "title": "【迷の音: 韭菜我新取的名字】",
+      "artist": "台灣迷因 taiwan meme",
       "folder": "songs/Demo Track 04",
-      "duration": 34,
+      "duration": 344.004,
       "media": {
-        "coverPng": "",
-        "previewMp3": "",
-        "gameplayMp4": ""
+        "coverPng": "songs/Demo Track 04/04.png",
+        "previewMp3": "songs/Demo Track 04/04.mp3",
+        "gameplayMp4": "songs/Demo Track 04/04-web.mp4"
       },
       "difficulties": {
         "easy": {

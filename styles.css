@@ -507,6 +507,42 @@ button {
   margin: 0;
   font-size: clamp(30px, 5vw, 60px);
   line-height: 1.05;
+  overflow-wrap: anywhere;
+}
+
+.song-info {
+  min-width: 0;
+}
+
+.song-details {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  margin-top: 12px;
+}
+
+.song-details .artist {
+  margin: 0;
+}
+
+.song-duration {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding-left: 16px;
+  border-left: 1px solid rgba(41, 217, 255, 0.35);
+  color: var(--cyan);
+  font-size: 16px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.song-duration svg {
+  width: 17px;
+  height: 17px;
+  flex: none;
 }
 
 .artist {
@@ -636,53 +672,184 @@ button {
   position: relative;
   z-index: 2;
   display: grid;
-  grid-template-rows: 76px 1fr 128px;
+  grid-template-rows: 184px minmax(0, 1fr) 128px;
   height: 100vh;
 }
 
 .hud {
+  position: relative;
+  z-index: 3;
   display: grid;
-  grid-template-columns: 1fr auto 1fr;
-  align-items: center;
-  padding: 18px clamp(16px, 4vw, 48px);
-  background: linear-gradient(rgba(0, 0, 0, 0.72), rgba(0, 0, 0, 0));
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: start;
+  gap: 20px;
+  padding: 22px clamp(18px, 3.3vw, 48px) 16px;
+  background: linear-gradient(rgba(3, 5, 10, 0.92), rgba(3, 5, 10, 0.48) 66%, transparent);
   font-weight: 800;
+  pointer-events: none;
 }
 
 .hud-center {
+  align-self: start;
+  margin-top: 12px;
+  padding: 10px 18px;
+  border: 1px solid rgba(255, 255, 255, 0.17);
+  border-radius: 999px;
+  background: rgba(8, 12, 20, 0.8);
   color: var(--muted);
-}
-
-.hud-right {
-  justify-self: end;
-}
-
-.combo-meter {
-  position: absolute;
-  top: 82px;
-  left: 50%;
-  z-index: 3;
-  display: grid;
-  justify-items: center;
-  transform: translateX(-50%);
-  pointer-events: none;
-  text-shadow:
-    0 0 18px rgba(41, 217, 255, 0.58),
-    0 0 32px rgba(255, 63, 158, 0.28);
-}
-
-.combo-meter span {
-  color: var(--text);
-  font-size: clamp(54px, 9vw, 118px);
-  font-weight: 900;
-  line-height: 0.82;
-}
-
-.combo-meter small {
-  margin-top: 8px;
-  color: var(--amber);
   font-size: 14px;
-  font-weight: 900;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.score-panel,
+.combo-panel {
+  --hud-accent: var(--cyan);
+  position: relative;
+  min-width: 0;
+  padding: 14px 20px 12px;
+  border: 1px solid rgba(41, 217, 255, 0.32);
+  border-radius: 12px;
+  background:
+    linear-gradient(125deg, rgba(41, 217, 255, 0.1), transparent 58%),
+    rgba(6, 11, 19, 0.92);
+  box-shadow:
+    0 12px 32px rgba(0, 0, 0, 0.3),
+    inset 0 1px rgba(255, 255, 255, 0.06);
+}
+
+.score-panel::before,
+.combo-panel::before {
+  content: "";
+  position: absolute;
+  top: 20px;
+  bottom: 20px;
+  left: -1px;
+  width: 3px;
+  border-radius: 3px;
+  background: var(--hud-accent);
+  box-shadow: 0 0 14px var(--hud-accent);
+}
+
+.score-panel {
+  width: clamp(250px, 26vw, 360px);
+  max-width: 100%;
+  justify-self: start;
+}
+
+.combo-panel {
+  --hud-accent: var(--amber);
+  width: clamp(180px, 18vw, 240px);
+  max-width: 100%;
+  justify-self: end;
+  border-color: rgba(255, 200, 87, 0.32);
+  background:
+    linear-gradient(125deg, rgba(255, 200, 87, 0.1), transparent 65%),
+    rgba(16, 12, 13, 0.92);
+}
+
+.hud-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--hud-accent);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 2.5px;
+}
+
+.hud-label small {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.score-value,
+.combo-value {
+  display: block;
+  margin: 7px 0 10px;
+  font-family: "Bahnschrift", "Segoe UI", sans-serif;
+  font-size: clamp(40px, 4.6vw, 68px);
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  letter-spacing: -1.5px;
+  color: var(--text);
+  text-shadow: 0 0 24px rgba(41, 217, 255, 0.24);
+}
+
+.combo-value {
+  color: var(--amber);
+  font-size: clamp(48px, 5vw, 72px);
+  text-shadow: 0 0 24px rgba(255, 200, 87, 0.28);
+}
+
+.score-breakdown,
+.combo-record {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  padding-top: 9px;
+  border-top: 1px solid rgba(255, 255, 255, 0.11);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.score-breakdown span {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.score-breakdown b,
+.combo-record b {
+  font-size: 14px;
+  font-weight: 800;
+}
+
+[data-hit-value] {
+  color: var(--green);
+}
+
+[data-miss-value] {
+  color: var(--danger);
+}
+
+.combo-record {
+  gap: 10px;
+  letter-spacing: 1.5px;
+}
+
+.combo-record b {
+  color: var(--text);
+  letter-spacing: 0;
+}
+
+.score-panel.is-scoring .score-value {
+  animation: scorePulse 260ms ease-out;
+}
+
+.combo-panel.is-streaking .combo-value {
+  animation: comboPulse 260ms ease-out;
+}
+
+@keyframes scorePulse {
+  35% {
+    color: var(--cyan);
+    text-shadow: 0 0 30px rgba(41, 217, 255, 0.65);
+  }
+}
+
+@keyframes comboPulse {
+  35% {
+    color: #fff5d8;
+    text-shadow: 0 0 32px rgba(255, 200, 87, 0.7);
+  }
 }
 
 .lane-wrap {
@@ -995,9 +1162,138 @@ button {
     height: 45vh;
   }
 
+  .play-overlay {
+    grid-template-rows: 190px minmax(0, 1fr) 128px;
+  }
+
+  .hud {
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    gap: 9px 12px;
+    padding: 12px 14px 10px;
+  }
+
+  .hud-center {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    justify-self: center;
+    margin: 0;
+    padding: 5px 14px;
+    font-size: 12px;
+  }
+
+  .score-panel,
+  .combo-panel {
+    grid-row: 2;
+    width: 100%;
+    padding: 11px 13px 10px;
+  }
+
+  .score-panel {
+    grid-column: 1;
+  }
+
+  .combo-panel {
+    grid-column: 2;
+  }
+
+  .hud-label {
+    font-size: 10px;
+    letter-spacing: 1.8px;
+  }
+
+  .hud-label small {
+    font-size: 10px;
+  }
+
+  .score-value {
+    font-size: clamp(30px, 9.4vw, 50px);
+  }
+
+  .combo-value {
+    font-size: clamp(40px, 12vw, 58px);
+  }
+
+  .score-breakdown,
+  .combo-record {
+    gap: 12px;
+    padding-top: 7px;
+    font-size: 11px;
+  }
+
+  .score-breakdown span {
+    gap: 5px;
+  }
+
+  .score-breakdown b,
+  .combo-record b {
+    font-size: 12px;
+  }
+
   .note {
     width: 50px;
     height: 50px;
     font-size: 28px;
+  }
+}
+
+@media (max-height: 580px) and (min-width: 761px) {
+  .select-screen {
+    padding-top: 14px;
+    padding-bottom: 14px;
+  }
+
+  .select-screen .album-stage {
+    height: min(44vh, 260px);
+  }
+
+  .select-screen .song-title {
+    font-size: clamp(24px, 3.5vw, 38px);
+  }
+
+  .select-screen .song-details {
+    margin-top: 8px;
+  }
+
+  .select-screen .song-meta {
+    padding-bottom: 0;
+  }
+
+  .play-overlay {
+    grid-template-rows: 136px minmax(0, 1fr) 86px;
+  }
+
+  .hud {
+    padding-top: 10px;
+  }
+
+  .score-panel,
+  .combo-panel {
+    padding-top: 10px;
+    padding-bottom: 9px;
+  }
+
+  .score-value {
+    font-size: 40px;
+  }
+
+  .combo-value {
+    font-size: 44px;
+  }
+
+  .receptors {
+    padding-bottom: 12px;
+  }
+
+  .receptor {
+    height: 58px;
+    font-size: 34px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .score-panel.is-scoring .score-value,
+  .combo-panel.is-streaking .combo-value {
+    animation: none;
   }
 }

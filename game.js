@@ -13,15 +13,17 @@ const fallbackSongs = [
     previewMp3: "songs/Demo Track 02/02.mp3",
     gameplayMp4: "songs/Demo Track 02/02.mp4",
   }),
-  createDemoSong(3, "songs/Demo Track 03", "Chrome Voltage", 32, 2, 4, {
-    coverPng: "",
-    previewMp3: "",
-    gameplayMp4: "",
+  createDemoSong(3, "songs/Demo Track 03", "YAJU-MC", 246.666, 2, 4, {
+    title: "INMU KING",
+    coverPng: "songs/Demo Track 03/03.jpg",
+    previewMp3: "songs/Demo Track 03/03.mp3",
+    gameplayMp4: "songs/Demo Track 03/03.mp4",
   }),
-  createDemoSong(4, "songs/Demo Track 04", "Arc Light", 34, 3, 5, {
-    coverPng: "",
-    previewMp3: "",
-    gameplayMp4: "",
+  createDemoSong(4, "songs/Demo Track 04", "台灣迷因 taiwan meme", 344.004, 3, 5, {
+    title: "【迷の音: 韭菜我新取的名字】",
+    coverPng: "songs/Demo Track 04/04.png",
+    previewMp3: "songs/Demo Track 04/04.mp3",
+    gameplayMp4: "songs/Demo Track 04/04.mp4",
   }),
   createDemoSong(5, "songs/Demo Track 05", "Signal Riot", 36, 2, 5, {
     coverPng: "",
@@ -46,7 +48,8 @@ const keyToDirection = {
 
 const laneOrder = ["left", "down", "up", "right"];
 const speedOptions = [1, 2, 3];
-const assetVersion = "20260910-track02-cover-rgb";
+const scoreNumberFormatter = new Intl.NumberFormat("zh-TW");
+const assetVersion = "20261211-track04-full-mv";
 const menuBgmScreens = new Set(["home", "select", "difficulty"]);
 const menuItems = [
   { label: "\u6b4c\u66f2\u9078\u55ae", icon: "\u266b", action: "select" },
@@ -242,9 +245,15 @@ function renderSongSelect() {
         <button class="nav-button" data-nav="1" aria-label="\u4e0b\u4e00\u9996">\u203a</button>
       </div>
       <footer class="song-meta">
-        <div>
+        <div class="song-info">
           <h3 class="song-title">${escapeHtml(song.title)}</h3>
-          <p class="artist">${escapeHtml(song.artist || "Unknown Artist")}</p>
+          <div class="song-details">
+            <p class="artist">${escapeHtml(song.artist || "Unknown Artist")}</p>
+            <span class="song-duration" aria-label="\u6b4c\u66f2\u6642\u9577 ${formatSongDuration(song.duration)}">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
+              <span data-song-duration>${formatSongDuration(song.duration)}</span>
+            </span>
+          </div>
         </div>
         <span class="pill">${escapeHtml(song.difficulties?.easy?.label || "\u7c21\u55ae")} / ${escapeHtml(song.difficulties?.hard?.label || "\u56f0\u96e3")}</span>
       </footer>
@@ -262,6 +271,16 @@ function renderSongSelect() {
   });
 
   startSongPreview(song);
+}
+
+function formatSongDuration(duration) {
+  const seconds = typeof duration === "number" || (typeof duration === "string" && duration.trim()) ? Number(duration) : NaN;
+  if (!Number.isFinite(seconds) || seconds < 0) return "--:--";
+  const roundedSeconds = Math.round(seconds);
+  const hours = Math.floor(roundedSeconds / 3600);
+  const minutes = Math.floor((roundedSeconds % 3600) / 60);
+  const remainingSeconds = String(roundedSeconds % 60).padStart(2, "0");
+  return hours ? `${hours}:${String(minutes).padStart(2, "0")}:${remainingSeconds}` : `${minutes}:${remainingSeconds}`;
 }
 
 function renderDifficulty() {
@@ -355,14 +374,21 @@ async function startGame() {
       <video class="video-bg" playsinline></video>
       <div class="fallback-bg" aria-hidden="true"></div>
       <div class="play-overlay">
-        <div class="hud">
-          <div>0</div>
+        <div class="hud" data-score="0" data-combo="0">
+          <div class="score-panel" role="group" aria-label="\u7e3d\u5206\u8207\u547d\u4e2d\u7d71\u8a08">
+            <div class="hud-label"><span>SCORE</span><small>\u7e3d\u5206</small></div>
+            <strong class="score-value" data-score-value>0</strong>
+            <div class="score-breakdown">
+              <span>\u547d\u4e2d <b data-hit-value>0</b></span>
+              <span>\u5931\u8aa4 <b data-miss-value>0</b></span>
+            </div>
+          </div>
           <div class="hud-center">${escapeHtml(difficulty.label || state.selectedDifficulty)} / ${speed}x</div>
-          <div class="hud-right">COMBO 0</div>
-        </div>
-        <div class="combo-meter" aria-live="polite">
-          <span data-combo-value>0</span>
-          <small>COMBO</small>
+          <div class="combo-panel" role="group" aria-label="\u9023\u64ca\u7d71\u8a08">
+            <div class="hud-label"><span>COMBO</span><small>\u9023\u64ca</small></div>
+            <strong class="combo-value" data-combo-value>0</strong>
+            <div class="combo-record">MAX <b data-max-combo-value>0</b></div>
+          </div>
         </div>
         <div class="lane-wrap">
           <div class="lanes">${laneOrder.map(() => `<div class="lane"></div>`).join("")}</div>
@@ -432,6 +458,12 @@ async function startGame() {
     button.addEventListener("click", () => confirmAction(() => activatePauseAction(button.dataset.pauseAction)));
   });
   app.querySelector("[data-media-action='start']").addEventListener("click", () => confirmAction(startTimeline));
+  [[".score-panel", "is-scoring", ".score-value"], [".combo-panel", "is-streaking", ".combo-value"]].forEach(([selector, pulseClass, valueSelector]) => {
+    const panel = app.querySelector(selector);
+    panel.addEventListener("animationend", (event) => {
+      if (event.target === panel || event.target.matches(valueSelector)) panel.classList.remove(pulseClass);
+    });
+  });
 
   if (hasVideo) {
     video.src = song.video;
@@ -449,16 +481,17 @@ async function startGame() {
 }
 
 async function loadChart(song, difficulty) {
+  const localChart = window.localSongCharts?.[song.id]?.[state.selectedDifficulty];
   if (difficulty?.chart) {
     try {
       const response = await fetch(difficulty.chart, { cache: "no-store" });
       if (!response.ok) throw new Error("chart missing");
       return await response.json();
     } catch {
-      return generateChart(song.duration || 42, state.selectedDifficulty);
+      return localChart || generateChart(song.duration || 42, state.selectedDifficulty);
     }
   }
-  return generateChart(song.duration || 42, state.selectedDifficulty);
+  return localChart || generateChart(song.duration || 42, state.selectedDifficulty);
 }
 
 function generateChart(duration, mode) {
@@ -543,7 +576,7 @@ function updateGame() {
 
   updateHud(game);
 
-  if (now >= game.duration || game.notes.every((note) => note.hit || note.missed)) {
+  if (now >= game.duration || (!game.song.video && game.notes.every((note) => note.hit || note.missed))) {
     finishGame();
     return;
   }
@@ -912,10 +945,27 @@ function hideMediaStartPanel() {
 function updateHud(game) {
   const hud = app.querySelector(".hud");
   if (!hud) return;
-  hud.children[0].textContent = String(game.score);
-  hud.children[2].textContent = `COMBO ${game.combo}`;
-  const comboValue = app.querySelector("[data-combo-value]");
-  if (comboValue) comboValue.textContent = String(game.combo);
+  const previousScore = Number(hud.dataset.score);
+  const previousCombo = Number(hud.dataset.combo);
+  const values = [
+    ["[data-score-value]", scoreNumberFormatter.format(game.score)],
+    ["[data-hit-value]", String(Math.trunc(game.hits))],
+    ["[data-miss-value]", String(Math.trunc(game.misses))],
+    ["[data-combo-value]", String(Math.trunc(game.combo))],
+    ["[data-max-combo-value]", String(Math.trunc(game.maxCombo))],
+  ];
+  values.forEach(([selector, value]) => {
+    const element = hud.querySelector(selector);
+    if (element && element.textContent !== value) element.textContent = value;
+  });
+  const scoreIncreased = game.score > previousScore;
+  const comboIncreased = game.combo > previousCombo;
+  if ((scoreIncreased || comboIncreased) && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    if (scoreIncreased) hud.querySelector(".score-panel")?.classList.add("is-scoring");
+    if (comboIncreased) hud.querySelector(".combo-panel")?.classList.add("is-streaking");
+  }
+  if (game.score !== previousScore) hud.dataset.score = String(game.score);
+  if (game.combo !== previousCombo) hud.dataset.combo = String(game.combo);
 }
 
 function showJudgement(text) {
