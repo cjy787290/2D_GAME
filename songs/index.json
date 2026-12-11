@@ -74,30 +74,6 @@
       }
     },
     {
-      "id": "demo-track-04",
-      "title": "【迷の音: 韭菜我新取的名字】",
-      "artist": "台灣迷因 taiwan meme",
-      "folder": "songs/Demo Track 04",
-      "duration": 344.004,
-      "media": {
-        "coverPng": "songs/Demo Track 04/04.png",
-        "previewMp3": "songs/Demo Track 04/04.mp3",
-        "gameplayMp4": "songs/Demo Track 04/04-web.mp4"
-      },
-      "difficulties": {
-        "easy": {
-          "label": "簡單",
-          "stars": 3,
-          "chart": "songs/Demo Track 04/chart_easy.json"
-        },
-        "hard": {
-          "label": "困難",
-          "stars": 5,
-          "chart": "songs/Demo Track 04/chart_hard.json"
-        }
-      }
-    },
-    {
       "id": "demo-track-05",
       "title": "Demo Track 05",
       "artist": "Signal Riot",

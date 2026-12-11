@@ -19,12 +19,6 @@ const fallbackSongs = [
     previewMp3: "songs/Demo Track 03/03.mp3",
     gameplayMp4: "songs/Demo Track 03/03.mp4",
   }),
-  createDemoSong(4, "songs/Demo Track 04", "台灣迷因 taiwan meme", 344.004, 3, 5, {
-    title: "【迷の音: 韭菜我新取的名字】",
-    coverPng: "songs/Demo Track 04/04.png",
-    previewMp3: "songs/Demo Track 04/04.mp3",
-    gameplayMp4: "songs/Demo Track 04/04-web.mp4",
-  }),
   createDemoSong(5, "songs/Demo Track 05", "Signal Riot", 36, 2, 5, {
     coverPng: "",
     previewMp3: "",
@@ -49,7 +43,7 @@ const keyToDirection = {
 const laneOrder = ["left", "down", "up", "right"];
 const speedOptions = [1, 2, 3];
 const scoreNumberFormatter = new Intl.NumberFormat("zh-TW");
-const assetVersion = "20261211-track04-full-mv";
+const assetVersion = "20261211-performance-pass";
 const menuBgmScreens = new Set(["home", "select", "difficulty"]);
 const menuItems = [
   { label: "\u6b4c\u66f2\u9078\u55ae", icon: "\u266b", action: "select" },
@@ -128,10 +122,32 @@ function init() {
   window.addEventListener("pointerdown", unlockMenuAudio);
   window.addEventListener("keydown", handleKeyDown);
   window.addEventListener("keyup", handleKeyUp);
+  document.addEventListener("visibilitychange", handlePageVisibility);
+  window.addEventListener("pagehide", suspendPageMedia);
+  window.addEventListener("pageshow", handlePageVisibility);
   loadSongs().then((songs) => {
     pendingSongs = songs;
     if (state.screen === "home") applyPendingSongs();
   });
+}
+
+function suspendPageMedia() {
+  stopMenuBgm();
+  stopSongPreview();
+  pressedDirections.clear();
+  if (state.screen === "play" && state.game) pauseGame();
+}
+
+function handlePageVisibility() {
+  if (document.hidden) {
+    suspendPageMedia();
+    return;
+  }
+  if (state.screen === "select") {
+    startSongPreview(state.songs[state.selectedSong]);
+  } else if (state.screen === "home" || state.screen === "difficulty") {
+    startMenuBgm();
+  }
 }
 
 function applyPendingSongs() {
@@ -442,6 +458,8 @@ async function startGame() {
   const video = app.querySelector("video");
   const fallback = app.querySelector(".fallback-bg");
   const hasVideo = Boolean(song.video);
+  const laneWrap = app.querySelector(".lane-wrap");
+  const receptors = Object.fromEntries(laneOrder.map((direction) => [direction, app.querySelector(`[data-receptor="${direction}"]`)]));
 
   state.game = {
     song,
@@ -459,7 +477,14 @@ async function startGame() {
         hit: false,
         missed: false,
         element: null,
-      })),
+      }))
+      .sort((a, b) => a.time - b.time || a.id - b.id),
+    pendingNoteIndex: 0,
+    activeNotes: new Set(),
+    laneWrap,
+    receptors,
+    receptorMetrics: {},
+    hud: createHudCache(app.querySelector(".hud")),
     score: 0,
     combo: 0,
     maxCombo: 0,
@@ -493,12 +518,15 @@ async function startGame() {
   if (hasVideo) {
     video.src = song.video;
     video.addEventListener("error", () => {
+      if (state.game?.video !== video || state.game.mediaReleased) return;
       video.removeAttribute("src");
       fallback.style.display = "block";
       hideMediaStartPanel();
       startFallbackTimeline();
     });
-    video.addEventListener("ended", finishGame);
+    video.addEventListener("ended", () => {
+      if (state.game?.video === video && !state.game.mediaReleased) finishGame();
+    });
     await startTimeline();
   } else {
     startFallbackTimeline();
@@ -522,7 +550,6 @@ async function loadChart(song, difficulty, mode) {
 function loadLocalChart(songId) {
   const scripts = {
     "demo-track-03": "songs/Demo Track 03/charts.js?v=20261211-track03-full-mv",
-    "demo-track-04": "songs/Demo Track 04/charts.js?v=20261211-track04-full-mv",
   };
   const src = scripts[songId];
   if (!src || window.localSongCharts?.[songId]) return Promise.resolve();
@@ -562,12 +589,28 @@ function updateGame() {
   if (!game || game.paused || !game.timelineStarted) return;
 
   const now = getSongTime(game);
-  const laneWrap = app.querySelector(".lane-wrap");
+  const laneWrap = game.laneWrap;
   const laneRect = laneWrap.getBoundingClientRect();
   const travelTime = 2.15 / game.speed;
+  let visibleUntil = now;
 
-  game.notes.forEach((note) => {
-    const target = getReceptorMetrics(note.direction, laneRect);
+  // Read the four fixed targets before writing any note styles this frame.
+  for (const direction of laneOrder) {
+    const target = getReceptorMetrics(direction, laneRect);
+    game.receptorMetrics[direction] = target;
+    visibleUntil = Math.max(visibleUntil, now + travelTime * (target.centerY + 90) / (target.centerY + 70));
+  }
+  while (game.pendingNoteIndex < game.notes.length && game.notes[game.pendingNoteIndex].time <= visibleUntil) {
+    game.activeNotes.add(game.notes[game.pendingNoteIndex]);
+    game.pendingNoteIndex += 1;
+  }
+
+  for (const note of game.activeNotes) {
+    if (note.hit || note.missed) {
+      game.activeNotes.delete(note);
+      continue;
+    }
+    const target = game.receptorMetrics[note.direction];
     const noteEndTime = note.time + note.hold;
     const timeUntilHit = note.time - now;
     const startY = -70;
@@ -581,7 +624,8 @@ function updateGame() {
         failNote(note);
         showJudgement("MISS");
         updateHud(game);
-        return;
+        game.activeNotes.delete(note);
+        continue;
       }
 
       if (!note.element) {
@@ -592,10 +636,11 @@ function updateGame() {
 
       if (now >= noteEndTime - 0.05) {
         completeNote(note, 1200);
+        game.activeNotes.delete(note);
         showJudgement("HOLD");
         updateHud(game);
       }
-      return;
+      continue;
     }
 
     if (!note.hit && !note.missed && y > missY) {
@@ -603,11 +648,12 @@ function updateGame() {
       removeNote(note);
       showJudgement("MISS");
       updateHud(game);
-      return;
+      game.activeNotes.delete(note);
+      continue;
     }
 
-    if (note.hit || note.missed || y < -90 || y > missY) {
-      return;
+    if (y < -90 || y > missY) {
+      continue;
     }
 
     if (!note.element) {
@@ -616,7 +662,7 @@ function updateGame() {
     }
 
     positionNoteElement(note, target.centerX, y, Math.max(0, y - tailY));
-  });
+  }
 
   updateHud(game);
 
@@ -900,7 +946,7 @@ function getVisibleSongs() {
 }
 
 function getReceptorMetrics(direction, laneRect) {
-  const receptor = app.querySelector(`[data-receptor="${direction}"]`);
+  const receptor = state.game.receptors[direction];
   const receptorRect = receptor.getBoundingClientRect();
   return {
     centerX: receptorRect.left + receptorRect.width / 2 - laneRect.left,
@@ -942,23 +988,37 @@ function getSongTime(game) {
 
 async function startTimeline() {
   const game = state.game;
-  if (!game || game.timelineStarted) return;
+  if (!game || state.screen !== "play" || game.mediaReleased || game.timelineStarted || game.startingPlayback) return;
+  if (document.hidden) {
+    pauseGame();
+    return;
+  }
+  if (game.paused) return;
 
   game.waitingForPlayback = false;
   hideMediaStartPanel();
 
   if (game.video && game.video.getAttribute("src")) {
+    game.startingPlayback = true;
     try {
       await game.video.play();
+      if (state.game !== game || state.screen !== "play" || game.mediaReleased || game.paused || document.hidden) {
+        game.video.pause();
+        if (state.game === game && document.hidden) pauseGame();
+        return;
+      }
       game.fallback.style.display = "none";
       game.startedAt = performance.now() - game.video.currentTime * 1000;
       game.timelineStarted = true;
       rafId = requestAnimationFrame(updateGame);
       return;
     } catch {
+      if (state.game !== game || state.screen !== "play" || game.mediaReleased || game.paused || document.hidden) return;
       game.waitingForPlayback = true;
       showMediaStartPanel();
       return;
+    } finally {
+      game.startingPlayback = false;
     }
   }
 
@@ -967,7 +1027,12 @@ async function startTimeline() {
 
 function startFallbackTimeline() {
   const game = state.game;
-  if (!game || game.timelineStarted) return;
+  if (!game || state.screen !== "play" || game.mediaReleased || game.timelineStarted) return;
+  if (document.hidden) {
+    pauseGame();
+    return;
+  }
+  if (game.paused) return;
   game.waitingForPlayback = false;
   game.timelineStarted = true;
   game.startedAt = performance.now();
@@ -986,30 +1051,51 @@ function hideMediaStartPanel() {
   if (panel) panel.hidden = true;
 }
 
+function createHudCache(element) {
+  if (!element) return null;
+  return {
+    element,
+    scoreValue: element.querySelector("[data-score-value]"),
+    hitValue: element.querySelector("[data-hit-value]"),
+    missValue: element.querySelector("[data-miss-value]"),
+    comboValue: element.querySelector("[data-combo-value]"),
+    maxComboValue: element.querySelector("[data-max-combo-value]"),
+    scorePanel: element.querySelector(".score-panel"),
+    comboPanel: element.querySelector(".combo-panel"),
+    score: 0,
+    hits: 0,
+    misses: 0,
+    combo: 0,
+    maxCombo: 0,
+  };
+}
+
 function updateHud(game) {
-  const hud = app.querySelector(".hud");
+  const hud = game.hud;
   if (!hud) return;
-  const previousScore = Number(hud.dataset.score);
-  const previousCombo = Number(hud.dataset.combo);
-  const values = [
-    ["[data-score-value]", scoreNumberFormatter.format(game.score)],
-    ["[data-hit-value]", String(Math.trunc(game.hits))],
-    ["[data-miss-value]", String(Math.trunc(game.misses))],
-    ["[data-combo-value]", String(Math.trunc(game.combo))],
-    ["[data-max-combo-value]", String(Math.trunc(game.maxCombo))],
-  ];
-  values.forEach(([selector, value]) => {
-    const element = hud.querySelector(selector);
-    if (element && element.textContent !== value) element.textContent = value;
-  });
-  const scoreIncreased = game.score > previousScore;
-  const comboIncreased = game.combo > previousCombo;
-  if ((scoreIncreased || comboIncreased) && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    if (scoreIncreased) hud.querySelector(".score-panel")?.classList.add("is-scoring");
-    if (comboIncreased) hud.querySelector(".combo-panel")?.classList.add("is-streaking");
+  if (game.score === hud.score && game.hits === hud.hits && game.misses === hud.misses && game.combo === hud.combo && game.maxCombo === hud.maxCombo) return;
+  const scoreIncreased = game.score > hud.score;
+  const comboIncreased = game.combo > hud.combo;
+  if (game.score !== hud.score) {
+    hud.scoreValue.textContent = scoreNumberFormatter.format(game.score);
+    hud.element.dataset.score = String(game.score);
   }
-  if (game.score !== previousScore) hud.dataset.score = String(game.score);
-  if (game.combo !== previousCombo) hud.dataset.combo = String(game.combo);
+  if (game.hits !== hud.hits) hud.hitValue.textContent = String(Math.trunc(game.hits));
+  if (game.misses !== hud.misses) hud.missValue.textContent = String(Math.trunc(game.misses));
+  if (game.combo !== hud.combo) {
+    hud.comboValue.textContent = String(Math.trunc(game.combo));
+    hud.element.dataset.combo = String(game.combo);
+  }
+  if (game.maxCombo !== hud.maxCombo) hud.maxComboValue.textContent = String(Math.trunc(game.maxCombo));
+  if ((scoreIncreased || comboIncreased) && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    if (scoreIncreased) hud.scorePanel.classList.add("is-scoring");
+    if (comboIncreased) hud.comboPanel.classList.add("is-streaking");
+  }
+  hud.score = game.score;
+  hud.hits = game.hits;
+  hud.misses = game.misses;
+  hud.combo = game.combo;
+  hud.maxCombo = game.maxCombo;
 }
 
 function showJudgement(text) {
@@ -1085,6 +1171,7 @@ function confirmAction(action) {
 }
 
 function unlockMenuAudio() {
+  if (document.hidden) return;
   audioUnlocked = true;
   if (menuBgmScreens.has(state.screen) && menuBgmWanted) {
     startMenuBgm();
@@ -1096,41 +1183,49 @@ function unlockMenuAudio() {
 
 function startSongPreview(song) {
   const source = getSongPreviewSource(song);
-  songPreviewAttempt += 1;
-  const attempt = songPreviewAttempt;
-
-  if (!source) {
+  if (!source || !audioUnlocked || document.hidden || state.screen !== "select") {
     stopSongPreview();
     return;
   }
 
   try {
     document.documentElement.dataset.songPreviewSource = source;
-    if (!songPreview) {
+    if (songPreview?.dataset.source !== source) {
+      stopSongPreview();
       songPreview = document.createElement("audio");
       songPreview.loop = true;
       songPreview.preload = "none";
       songPreview.volume = 0.42;
-    }
-
-    if (songPreview.dataset.source !== source) {
-      songPreview.pause();
       songPreview.src = source;
       songPreview.dataset.source = source;
       songPreview.currentTime = Number(song.previewStart || 0);
     }
 
-    if (!audioUnlocked && songPreview.paused) return;
-
-    const playPromise = songPreview.play();
+    document.documentElement.dataset.songPreviewSource = source;
+    if (!songPreview.paused || songPreview.dataset.playPending === "true") return;
+    const preview = songPreview;
+    const attempt = ++songPreviewAttempt;
+    preview.dataset.playPending = "true";
+    const playPromise = preview.play();
     if (playPromise?.catch) {
-      playPromise.catch(() => {
-        if (songPreviewAttempt === attempt && audioUnlocked) {
-          document.documentElement.dataset.songPreviewState = "blocked";
-        }
-      });
+      playPromise
+        .then(() => {
+          if (songPreview !== preview || songPreviewAttempt !== attempt || document.hidden || state.screen !== "select") {
+            preview.pause();
+            return;
+          }
+          document.documentElement.dataset.songPreviewState = "playing";
+        })
+        .catch(() => {
+          if (songPreview === preview && songPreviewAttempt === attempt) {
+            document.documentElement.dataset.songPreviewState = "blocked";
+          }
+        })
+        .finally(() => {
+          delete preview.dataset.playPending;
+        });
     }
-    document.documentElement.dataset.songPreviewState = "playing";
+    document.documentElement.dataset.songPreviewState = "loading";
   } catch {
     stopSongPreview();
     document.documentElement.dataset.songPreviewState = "unavailable";
@@ -1142,10 +1237,12 @@ function stopSongPreview() {
   document.documentElement.dataset.songPreviewState = "stopped";
   document.documentElement.dataset.songPreviewSource = "";
   if (!songPreview) return;
-  songPreview.pause();
-  songPreview.removeAttribute("src");
-  songPreview.dataset.source = "";
-  songPreview.load();
+  const preview = songPreview;
+  songPreview = null;
+  preview.pause();
+  preview.removeAttribute("src");
+  preview.dataset.source = "";
+  preview.load();
 }
 
 function getSongPreviewSource(song) {
@@ -1154,6 +1251,7 @@ function getSongPreviewSource(song) {
 }
 
 function startMenuBgm() {
+  if (document.hidden || (state.screen !== "home" && state.screen !== "difficulty")) return;
   menuBgmWanted = true;
   document.documentElement.dataset.menuBgmWanted = "true";
   if (!audioUnlocked) {
@@ -1164,10 +1262,10 @@ function startMenuBgm() {
   try {
     if (!menuBgm) {
       menuBgm = document.createElement("audio");
-      menuBgm.src = "assets/sfx/menu-nightclub-loop.wav";
       menuBgm.loop = true;
-      menuBgm.preload = "auto";
+      menuBgm.preload = "none";
       menuBgm.volume = 0.28;
+      menuBgm.src = "assets/sfx/menu-nightclub-loop.wav";
     }
 
     if (!menuBgm.paused) {
@@ -1175,25 +1273,35 @@ function startMenuBgm() {
       document.documentElement.dataset.menuBgmState = "playing";
       return;
     }
+    if (menuBgm.dataset.playPending === "true") return;
 
     const attempt = (menuBgmAttempt += 1);
-    const playPromise = menuBgm.play();
+    const bgm = menuBgm;
+    bgm.dataset.playPending = "true";
+    const playPromise = bgm.play();
     if (playPromise?.catch) {
       playPromise
         .then(() => {
+          if (menuBgm !== bgm || menuBgmAttempt !== attempt || !menuBgmWanted || document.hidden) {
+            bgm.pause();
+            return;
+          }
           if (menuBgmAttempt === attempt) {
             stopMenuBgmSynth();
             document.documentElement.dataset.menuBgmState = "playing";
           }
         })
         .catch(() => {
-          if (menuBgmAttempt === attempt) {
+          if (menuBgm === bgm && menuBgmAttempt === attempt && menuBgmWanted && !document.hidden) {
             if (audioUnlocked) {
               startMenuBgmSynth();
             } else {
               document.documentElement.dataset.menuBgmState = "blocked";
             }
           }
+        })
+        .finally(() => {
+          delete bgm.dataset.playPending;
         });
     }
   } catch {
@@ -1209,12 +1317,15 @@ function stopMenuBgm() {
   document.documentElement.dataset.menuBgmState = "stopped";
   stopMenuBgmSynth();
   if (!menuBgm) return;
-  menuBgm.pause();
-  menuBgm.currentTime = 0;
+  const bgm = menuBgm;
+  menuBgm = null;
+  bgm.pause();
+  bgm.removeAttribute("src");
+  bgm.load();
 }
 
 function startMenuBgmSynth() {
-  if (menuBgmSynthSource || !menuBgmWanted) return;
+  if (menuBgmSynthSource || !menuBgmWanted || !audioUnlocked || document.hidden) return;
 
   try {
     audioContext ||= new (window.AudioContext || window.webkitAudioContext)();
@@ -1460,25 +1571,45 @@ function togglePause() {
     resumeGame();
     return;
   }
+  pauseGame();
+}
+
+function pauseGame() {
+  const game = state.game;
+  if (!game || game.mediaReleased) return;
+  if (!game.paused) game.pausedAt = performance.now();
   game.paused = true;
-  game.pausedAt = performance.now();
   state.selectedPauseAction = 0;
   game.video?.pause();
-  stopGameLoop();
-  app.querySelector(".pause-panel").hidden = false;
+  stopGameLoop(false);
+  const panel = app.querySelector(".pause-panel");
+  if (panel) panel.hidden = false;
   updatePauseSelection();
 }
 
 function resumeGame() {
   const game = state.game;
-  if (!game) return;
+  if (!game || state.screen !== "play" || !game.paused || game.mediaReleased || document.hidden) return;
   if (game.pausedAt && (!game.video || game.video.paused)) {
     game.startedAt += performance.now() - game.pausedAt;
   }
   game.paused = false;
   game.pausedAt = 0;
-  app.querySelector(".pause-panel").hidden = true;
-  game.video?.play().catch(() => {});
+  const panel = app.querySelector(".pause-panel");
+  if (panel) panel.hidden = true;
+  if (!game.timelineStarted) {
+    startTimeline();
+    return;
+  }
+  if (game.video?.getAttribute("src")) {
+    game.video.play()
+      .then(() => {
+        if (state.game !== game || state.screen !== "play" || game.paused || game.mediaReleased || document.hidden) game.video.pause();
+      })
+      .catch(() => {
+        if (state.game === game && state.screen === "play" && !game.mediaReleased) pauseGame();
+      });
+  }
   rafId = requestAnimationFrame(updateGame);
 }
 
@@ -1487,9 +1618,19 @@ function removeNote(note) {
   note.element = null;
 }
 
-function stopGameLoop() {
+function stopGameLoop(releaseMedia = true) {
   if (rafId) cancelAnimationFrame(rafId);
   rafId = 0;
+  const game = state.game;
+  if (releaseMedia && game && !game.mediaReleased) {
+    game.mediaReleased = true;
+    if (game.video) {
+      game.video.pause();
+      game.video.removeEventListener("ended", finishGame);
+      game.video.removeAttribute("src");
+      game.video.load();
+    }
+  }
 }
 
 function clearSongMoveTimer() {
